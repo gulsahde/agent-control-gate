@@ -12,7 +12,7 @@ All commands run from this folder, in PowerShell.
 5. In the Invoicing settings, check that the chart of accounts is German (SKR03)
    and the currency is EUR.
 
-## Load fictional vendors and bills
+## Load fictional vendors, purchase orders and bills
 
 ```powershell
 Get-Content -Raw odoo/seed_demo_data.py | docker compose exec -T odoo /entrypoint.sh odoo shell -d agc_dev --no-http --log-level=warn
@@ -33,3 +33,14 @@ python odoo/check_ap_agent.py
 
 The first command stores a read-only API key in `.env`; running it again replaces
 the key. The second reads the vendors and confirms that a write is refused.
+
+## Run the gate
+
+From the repository root (needs the .NET 10 SDK):
+
+```powershell
+dotnet run --project src/Gate.Api
+```
+
+It listens on http://localhost:5100/mcp and, in development, reads `ODOO_API_KEY` from
+`deploy/.env`. It refuses to start without a key.
