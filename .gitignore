@@ -32,7 +32,8 @@ build/
 
 # IDE and OS
 .vs/
-.vscode/
+.vscode/*
+!.vscode/mcp.json
 .idea/
 *.swp
 .DS_Store

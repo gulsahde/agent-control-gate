@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agent-control-gate": {
+      "type": "http",
+      "url": "http://localhost:5100/mcp"
+    }
+  }
+}

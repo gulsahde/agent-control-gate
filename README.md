@@ -24,3 +24,13 @@ root (needs the .NET 10 SDK):
 dotnet run --project src/Gate.Api    # MCP endpoint: http://localhost:5100/mcp
 dotnet test
 ```
+
+With the gate running, an MCP client can connect. This repository ships the settings for
+Claude Code ([.mcp.json](.mcp.json)) and for GitHub Copilot in VS Code
+([.vscode/mcp.json](.vscode/mcp.json)). Then ask, for example, *"Which bills are due this
+week?"*. To call the tools by hand, use the
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector):
+
+```powershell
+npx @modelcontextprotocol/inspector --cli http://localhost:5100/mcp --transport http --method tools/call --tool-name list_open_bills --tool-arg dueWithinDays=7
+```
