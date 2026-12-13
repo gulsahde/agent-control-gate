@@ -20,3 +20,16 @@ Get-Content -Raw odoo/seed_demo_data.py | docker compose exec -T odoo /entrypoin
 
 The script is safe to run again: it only creates records that are missing. All
 companies and bank accounts in it are made up.
+
+## Create the service account
+
+The gate will read Odoo through a dedicated `ap-agent` user that cannot change
+business records. Run after the database exists (needs Python 3.12+):
+
+```powershell
+python odoo/create_ap_agent_key.py
+python odoo/check_ap_agent.py
+```
+
+The first command stores a read-only API key in `.env`; running it again replaces
+the key. The second reads the vendors and confirms that a write is refused.
