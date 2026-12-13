@@ -1,0 +1,70 @@
+# Local development stack. Copy .env.example to .env before the first run.
+name: agent-control-gate
+
+services:
+  odoo:
+    image: odoo:20.0-20261203
+    depends_on:
+      odoo-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8069:8069"
+    environment:
+      HOST: odoo-db
+      USER: ${ODOO_DB_USER:?set in .env}
+      PASSWORD: ${ODOO_DB_PASSWORD:?set in .env}
+    volumes:
+      - odoo-data:/var/lib/odoo
+      # Keeps the master password set in the database manager across container recreation.
+      - odoo-config:/etc/odoo
+    networks:
+      - erp
+    restart: unless-stopped
+
+  odoo-db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${ODOO_DB_USER:?set in .env}
+      POSTGRES_PASSWORD: ${ODOO_DB_PASSWORD:?set in .env}
+    volumes:
+      - odoo-db-data:/var/lib/postgresql
+    networks:
+      - erp
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # A separate server, not just a separate database: Odoo has no network route
+  # and no credentials to the evidence ledger.
+  evidence-db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${EVIDENCE_DB_NAME:?set in .env}
+      POSTGRES_USER: ${EVIDENCE_DB_USER:?set in .env}
+      POSTGRES_PASSWORD: ${EVIDENCE_DB_PASSWORD:?set in .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - evidence-db-data:/var/lib/postgresql
+    networks:
+      - evidence
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+networks:
+  erp:
+  evidence:
+
+volumes:
+  odoo-data:
+  odoo-config:
+  odoo-db-data:
+  evidence-db-data:
