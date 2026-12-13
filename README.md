@@ -4,7 +4,8 @@ AI agents can read invoices and prepare payments, but giving an agent direct wri
 
 ## Status
 
-Early development. Working today: an MCP server with three read-only tools over a local Odoo.
+Early development. Working today: an MCP server with three read-only tools over a local Odoo,
+and a [Python agent skeleton](agent/README.md) that uses them with a scripted model.
 
 | Tool | Answers |
 |---|---|
