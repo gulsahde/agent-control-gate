@@ -1,0 +1,15 @@
+# Approval matrix for vendor bills.
+#
+# Amounts are gross (VAT included), because that is what leaves the bank.
+# A band starts at its "from" amount (inclusive) and ends where the next band starts.
+# Bills in another currency, or with an amount of zero or less, are denied.
+currency: EUR
+bands:
+  - from: 0.01
+    outcome: allow
+  - from: 5000.00
+    outcome: require_approval
+    approver: manager
+  - from: 50000.01
+    outcome: require_approval
+    approver: finance_director
