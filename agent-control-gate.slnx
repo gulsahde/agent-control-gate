@@ -3,10 +3,13 @@
     <Project Path="src/Gate.Api/Gate.Api.csproj" />
     <Project Path="src/Gate.Erp.Odoo/Gate.Erp.Odoo.csproj" />
     <Project Path="src/Gate.Erp/Gate.Erp.csproj" />
+    <Project Path="src/Gate.Evidence.Cli/Gate.Evidence.Cli.csproj" />
+    <Project Path="src/Gate.Evidence/Gate.Evidence.csproj" />
     <Project Path="src/Gate.Policies/Gate.Policies.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Gate.Api.Tests/Gate.Api.Tests.csproj" />
+    <Project Path="tests/Gate.Evidence.Tests/Gate.Evidence.Tests.csproj" />
     <Project Path="tests/Gate.Policies.Tests/Gate.Policies.Tests.csproj" />
   </Folder>
 </Solution>

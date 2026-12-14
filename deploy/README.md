@@ -34,6 +34,21 @@ python odoo/check_ap_agent.py
 The first command stores a read-only API key in `.env`; running it again replaces
 the key. The second reads the vendors and confirms that a write is refused.
 
+## Set up the evidence ledger
+
+From the repository root (needs the .NET 10 SDK), after `docker compose up -d`:
+
+```powershell
+dotnet tool restore
+dotnet run --project src/Gate.Evidence.Cli -- migrate
+dotnet run --project src/Gate.Evidence.Cli -- verify-ledger
+```
+
+`migrate` runs as the database owner. It creates the `evidence_events` table, the
+`gate_writer` and `ledger_reader` roles and the append-only trigger, and then sets the role
+passwords from `.env`. `verify-ledger` runs as `ledger_reader` and recomputes the hash chain:
+exit code 0 means intact, 1 means broken.
+
 ## Run the gate
 
 From the repository root (needs the .NET 10 SDK):
