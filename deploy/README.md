@@ -34,6 +34,15 @@ python odoo/check_ap_agent.py
 The first command stores a read-only API key in `.env`; running it again replaces
 the key. The second reads the vendors and confirms that a write is refused.
 
+The gate writes draft bills through a second account, `ap-gate-writer`, with its own key:
+
+```powershell
+python odoo/create_ap_gate_writer_key.py
+```
+
+It stores `ODOO_WRITE_API_KEY` in `.env` and refuses to create a key if the account could
+change bank accounts. See `docs/adr/0008-draft-bills-through-a-separate-odoo-writer.md`.
+
 ## Set up the evidence ledger
 
 From the repository root (needs the .NET 10 SDK), after `docker compose up -d`:
@@ -57,5 +66,6 @@ From the repository root (needs the .NET 10 SDK):
 dotnet run --project src/Gate.Api
 ```
 
-It listens on http://localhost:5100/mcp and, in development, reads `ODOO_API_KEY` from
-`deploy/.env`. It refuses to start without a key.
+It listens on http://localhost:5100/mcp and, in development, reads `ODOO_API_KEY`,
+`ODOO_WRITE_API_KEY` and `GATE_WRITER_PASSWORD` from `deploy/.env`. It refuses to start
+without any of them, or with a broken `policies/approval-matrix.yaml`.

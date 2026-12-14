@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
+using static Gate.Erp.Odoo.OdooApi;
 
 namespace Gate.Erp.Odoo;
 
@@ -11,11 +10,13 @@ namespace Gate.Erp.Odoo;
 /// </summary>
 public sealed class OdooErpReader(HttpClient http) : IErpReader
 {
+    private readonly OdooApi _odoo = new(http);
+
     public const int PageSize = 100;
 
     public async Task<Vendor?> FindVendorAsync(string reference, CancellationToken cancellationToken)
     {
-        var partners = await SearchReadAsync(
+        var partners = await _odoo.SearchReadAsync(
             "res.partner",
             [Where("ref", "=", reference), Where("supplier_rank", ">", 0)],
             ["ref", "name", "city", "country_id", "email"],
@@ -35,7 +36,7 @@ public sealed class OdooErpReader(HttpClient http) : IErpReader
         }
 
         var partner = partners[0];
-        var accounts = await SearchReadAsync(
+        var accounts = await _odoo.SearchReadAsync(
             "res.partner.bank",
             [Where("partner_id", "=", partner.GetProperty("id").GetInt32())],
             ["account_number"],
@@ -65,7 +66,7 @@ public sealed class OdooErpReader(HttpClient http) : IErpReader
             domain.Add(Where("invoice_date_due", "<=", limitDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         }
 
-        var rows = await SearchReadAsync(
+        var rows = await _odoo.SearchReadAsync(
             "account.move",
             domain,
             ["name", "ref", "partner_id", "invoice_date", "invoice_date_due", "amount_total", "amount_residual", "currency_id", "payment_state"],
@@ -95,7 +96,7 @@ public sealed class OdooErpReader(HttpClient http) : IErpReader
             domain.Add(Where("partner_id.ref", "=", vendorReference));
         }
 
-        var rows = await SearchReadAsync(
+        var rows = await _odoo.SearchReadAsync(
             "purchase.order",
             domain,
             ["name", "partner_ref", "partner_id", "date_order", "amount_total", "currency_id", "invoice_status"],
@@ -124,60 +125,11 @@ public sealed class OdooErpReader(HttpClient http) : IErpReader
             return [];
         }
 
-        var partners = await SearchReadAsync(
+        var partners = await _odoo.SearchReadAsync(
             "res.partner", [Where("id", "in", ids)], ["ref"], order: "id", limit: ids.Length, cancellationToken);
         return partners.ToDictionary(p => p.GetProperty("id").GetInt32(), p => Text(p, "ref"));
     }
 
-    private async Task<IReadOnlyList<JsonElement>> SearchReadAsync(
-        string model, IReadOnlyList<object[]> domain, string[] fields, string order, int limit,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            // Odoo ignores a chunked body and answers with every record, filters dropped.
-            // JsonContent would be sent chunked; StringContent carries a Content-Length.
-            using var content = new StringContent(
-                JsonSerializer.Serialize(new { domain, fields, order, limit }), Encoding.UTF8, "application/json");
-            using var response = await http.PostAsync($"{model}/search_read", content, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                var body = await response.Content.ReadAsStringAsync(cancellationToken);
-                throw new ErpException(
-                    "The ERP refused the request.",
-                    new HttpRequestException($"HTTP {(int)response.StatusCode} from {model}: {body}"));
-            }
-
-            var rows = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-            return [.. rows.EnumerateArray()];
-        }
-        catch (Exception error) when (
-            error is HttpRequestException or JsonException or InvalidOperationException
-            // HttpClient reports its own timeout as a cancellation the caller did not ask for.
-            || (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
-        {
-            throw new ErpException("The ERP could not be read.", error);
-        }
-    }
-
     private static Page<T> ToPage<T>(IReadOnlyList<JsonElement> rows, Func<JsonElement, T> map) =>
         new([.. rows.Take(PageSize).Select(map)], rows.Count > PageSize);
-
-    private static object[] Where(string field, string op, object value) => [field, op, value];
-
-    // Odoo sends false, not null, for an empty field.
-    private static string? Text(JsonElement row, string field) =>
-        row.GetProperty(field) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
-
-    // Dates arrive as "yyyy-MM-dd", date-times as "yyyy-MM-dd HH:mm:ss".
-    private static DateOnly? Date(JsonElement row, string field) =>
-        Text(row, field) is { } text
-            ? DateOnly.ParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture)
-            : null;
-
-    // A many-to-one field is [id, "display name"].
-    private static int LinkId(JsonElement row, string field) => row.GetProperty(field)[0].GetInt32();
-
-    private static string? LinkName(JsonElement row, string field) =>
-        row.GetProperty(field) is { ValueKind: JsonValueKind.Array } link ? link[1].GetString() : null;
 }

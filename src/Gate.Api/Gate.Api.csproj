@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\Gate.Erp\Gate.Erp.csproj" />
     <ProjectReference Include="..\Gate.Erp.Odoo\Gate.Erp.Odoo.csproj" />
+    <ProjectReference Include="..\Gate.Policies\Gate.Policies.csproj" />
+    <ProjectReference Include="..\Gate.Evidence\Gate.Evidence.csproj" />
   </ItemGroup>
 
   <ItemGroup>

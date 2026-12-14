@@ -1,11 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Gate.Erp;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.DependencyInjection;
-using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 namespace Gate.Api.Tests;
@@ -13,33 +8,29 @@ namespace Gate.Api.Tests;
 public sealed class McpEndpointTests : IDisposable
 {
     private readonly FakeErp _erp = new();
-    private readonly WebApplicationFactory<Program> _factory;
+    private readonly TestGate _gate;
 
     public McpEndpointTests()
     {
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("ODOO_API_KEY", "test-key");
-            builder.ConfigureTestServices(services =>
-            {
-                services.AddSingleton<IErpReader>(_erp);
-                services.AddSingleton<TimeProvider>(new FixedClock());
-            });
-        });
+        _gate = new TestGate(_erp);
     }
 
     // A new tool must be a deliberate decision, so the list is pinned here.
+    // There is no generic "write record" tool: each write is one narrow business action.
     [Fact]
-    public async Task Offers_only_the_three_read_tools()
+    public async Task Offers_three_read_tools_and_one_narrow_write_tool()
     {
-        await using var client = await ConnectAsync();
+        await using var client = await _gate.ConnectAsync();
 
-        var tools = await client.ListToolsAsync();
+        var tools = (await client.ListToolsAsync()).ToDictionary(t => t.Name);
 
         Assert.Equal(
-            ["get_vendor", "list_open_bills", "list_purchase_orders"],
-            tools.Select(t => t.Name).Order());
-        Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
+            ["get_vendor", "list_open_bills", "list_purchase_orders", "register_vendor_bill"],
+            tools.Keys.Order());
+        Assert.All(
+            tools.Values.Where(t => t.Name != "register_vendor_bill"),
+            t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint));
+        Assert.False(tools["register_vendor_bill"].ProtocolTool.Annotations?.ReadOnlyHint);
     }
 
     [Fact]
@@ -90,7 +81,7 @@ public sealed class McpEndpointTests : IDisposable
     [Fact]
     public async Task Rejects_a_foreign_host_name()
     {
-        using var http = _factory.CreateClient();
+        using var http = _gate.Factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp");
         request.Headers.Host = "attacker.example";
 
@@ -99,29 +90,10 @@ public sealed class McpEndpointTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    public void Dispose() => _factory.Dispose();
+    public void Dispose() => _gate.Dispose();
 
-    private async Task<McpClient> ConnectAsync()
-    {
-        var transport = new HttpClientTransport(
-            new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp") },
-            _factory.CreateClient(),
-            ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport);
-    }
-
-    private async Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?> arguments)
-    {
-        await using var client = await ConnectAsync();
-        return await client.CallToolAsync(tool, arguments);
-    }
-
-    private sealed class FixedClock : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
-
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-    }
+    private Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?> arguments) =>
+        _gate.CallAsync(tool, arguments);
 
     private sealed class FakeErp : IErpReader
     {

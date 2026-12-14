@@ -4,7 +4,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Gate.Evidence;
 
 /// <summary>Appends events to the hash chain. Callers must treat a failure as "do not act".</summary>
-public sealed class EvidenceLedger(EvidenceDbContext db, TimeProvider clock)
+public interface IEvidenceLedger
+{
+    Task<EvidenceEvent> AppendAsync(NewEvidenceEvent input, CancellationToken cancellationToken);
+}
+
+public sealed class EvidenceLedger(EvidenceDbContext db, TimeProvider clock) : IEvidenceLedger
 {
     // Any constant works. Every writer must use the same one.
     private const long ChainLockKey = 0x4147435F4C4544;
