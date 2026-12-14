@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only reads the repository. It needs no secrets: tests use fakes or containers.
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Gate (.NET build and tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore agent-control-gate.slnx
+
+      - name: Build
+        run: dotnet build agent-control-gate.slnx --no-restore --configuration Release
+
+      # The ledger tests start PostgreSQL with Testcontainers; the runner has Docker.
+      - name: Test
+        run: dotnet test agent-control-gate.slnx --no-build --configuration Release --logger "console;verbosity=normal"
+
+  agent:
+    name: Agent (Python tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Test
+        run: python -m pytest -q
