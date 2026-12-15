@@ -21,6 +21,10 @@ python -m venv .venv
 
 The tests replace the gate with local stand-in tools, so they need neither Odoo nor the gate.
 
+`demo_bills.py` sends four fixed bills to the gate, one for each outcome: a draft, a manager
+approval, a finance director approval and a denial. `demo_bills.py status <id>` shows an
+approval task as the agent sees it. Both need a running gate.
+
 | Variable | Meaning | Default |
 |---|---|---|
 | `GATE_URL` | MCP endpoint of the gate | `http://localhost:5100/mcp` |

@@ -60,6 +60,36 @@ dotnet run --project src/Gate.Evidence.Cli -- verify-ledger  # check the hash ch
 dotnet test                                                  # ledger tests start PostgreSQL in Docker
 ```
 
+### Demo: one bill for each outcome
+
+With the gate running, send four fixed bills the way an agent would (from the `agent` folder,
+after the setup in [agent/README.md](agent/README.md)):
+
+```powershell
+.venv\Scripts\python demo_bills.py
+```
+
+```
+DEMO-12151351-1  small bill
+  status: created_as_draft
+  reason: 999.60 EUR is in the band from 0.01 EUR: no approval needed. Draft bill 13 was created.
+DEMO-12151351-2  needs a manager
+  status: approval_pending
+  approve here: http://localhost:5100/approvals/839f920c-...
+DEMO-12151351-3  needs a finance director
+  status: approval_pending
+DEMO-12151351-4  VAT rate that does not exist
+  status: denied
+  reason: vatRate must be 0, 7 or 19, not 16.
+```
+
+Open the link, sign in as `anna.manager` or `felix.director` (passwords in `deploy/.env`) and
+approve or reject. A manager cannot decide the finance director's task. After approval the gate
+creates the draft bill in Odoo. `demo_bills.py status <id>` shows what the agent sees, and
+`verify-ledger` shows that every step is in the hash chain.
+
+### Connect an MCP client
+
 With the gate running, an MCP client can connect. This repository ships the settings for
 Claude Code ([.mcp.json](.mcp.json)) and for GitHub Copilot in VS Code
 ([.vscode/mcp.json](.vscode/mcp.json)). Then ask, for example, *"Which bills are due this
