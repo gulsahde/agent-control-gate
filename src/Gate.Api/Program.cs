@@ -1,6 +1,8 @@
 using System.Net.Http.Headers;
 using Gate.Api;
+using Gate.Api.Bills;
 using Gate.Api.Tools;
+using Gate.Approvals;
 using Gate.Erp;
 using Gate.Erp.Odoo;
 using Gate.Evidence;
@@ -61,6 +63,12 @@ var ledgerConnection = new NpgsqlConnectionStringBuilder
 }.ConnectionString;
 builder.Services.AddDbContext<EvidenceDbContext>(options => options.UseNpgsql(ledgerConnection));
 builder.Services.AddScoped<IEvidenceLedger, EvidenceLedger>();
+builder.Services.AddDbContext<ApprovalDbContext>(
+    options => options.UseNpgsql(ledgerConnection, ApprovalDbContext.ConfigureNpgsql));
+builder.Services.AddScoped<IApprovalService, ApprovalService>();
+builder.Services.AddScoped<IApprovedActionExecutor, VendorBillExecutor>();
+builder.Services.AddScoped<DraftBillCreator>();
+builder.Services.AddHostedService<ApprovalExpiryWorker>();
 
 builder.Services.AddSingleton(new AgentIdentity(config["Gate:AgentId"]!));
 builder.Services.AddSingleton(TimeProvider.System);
@@ -69,7 +77,8 @@ builder.Services
     .AddMcpServer()
     .WithHttpTransport(options => options.Stateless = true)
     .WithTools<ErpReadTools>()
-    .WithTools<ErpWriteTools>();
+    .WithTools<ErpWriteTools>()
+    .WithTools<ApprovalTools>();
 
 var app = builder.Build();
 

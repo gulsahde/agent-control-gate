@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Gate.Api.Bills;
 using Gate.Erp;
 using ModelContextProtocol.Protocol;
 
@@ -25,15 +27,32 @@ public sealed class RegisterVendorBillTests : IDisposable
 
     // Net 4,201.68 is below 5,000, but the gross amount is exactly 5,000.00.
     [Fact]
-    public async Task Judges_the_gross_amount_and_creates_nothing_when_approval_is_needed()
+    public async Task Judges_the_gross_amount_and_opens_an_approval_task()
     {
         var result = await RegisterAsync(netAmount: 4201.68m, vatRate: 19);
 
-        Assert.Equal("approval_required", Text(result, "status"));
+        Assert.Equal("approval_pending", Text(result, "status"));
         Assert.Equal("manager", Text(result, "approver"));
         Assert.Equal(5000.00m, Number(result, "grossAmount"));
+        var task = Assert.Single(_gate.Approvals.Tasks);
+        Assert.Equal(task.Id.ToString(), Text(result, "approvalTaskId"));
+        Assert.Equal("manager", task.RequiredRole);
+        Assert.Equal(5000.00m, task.GrossAmount);
+        Assert.Equal(1, task.DecisionEventId);
         Assert.Empty(_gate.Writer.Bills);
         Assert.Equal(["decision"], _gate.Ledger.EventTypes);
+    }
+
+    // The stored request is what the gate executes after approval, so it must be complete.
+    [Fact]
+    public async Task Stores_the_full_request_in_the_task()
+    {
+        await RegisterAsync(netAmount: 4201.68m, vatRate: 19);
+
+        var request = JsonSerializer.Deserialize<BillRequest>(
+            Assert.Single(_gate.Approvals.Tasks).RequestJson, VendorBillExecutor.Json)!;
+        Assert.Equal(new BillRequest("AGC-V001", "NB-2026-118", new DateOnly(2026, 12, 10), new DateOnly(2027, 1, 9),
+            "Office paper", 4201.68m, 19, "EUR"), request);
     }
 
     [Fact]
@@ -42,6 +61,19 @@ public sealed class RegisterVendorBillTests : IDisposable
         var result = await RegisterAsync(netAmount: 50000.00m, vatRate: 19);
 
         Assert.Equal("finance_director", Text(result, "approver"));
+        Assert.Equal("finance_director", Assert.Single(_gate.Approvals.Tasks).RequiredRole);
+        Assert.Empty(_gate.Writer.Bills);
+    }
+
+    [Fact]
+    public async Task Does_nothing_when_the_approval_task_cannot_be_opened()
+    {
+        _gate.Approvals.IsDown = true;
+
+        var result = await RegisterAsync(netAmount: 4201.68m, vatRate: 19);
+
+        Assert.True(result.IsError);
+        Assert.Contains("could not be opened, so nothing was done", ErrorText(result));
         Assert.Empty(_gate.Writer.Bills);
     }
 

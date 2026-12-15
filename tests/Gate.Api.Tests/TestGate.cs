@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gate.Approvals;
 using Gate.Erp;
 using Gate.Evidence;
 using Microsoft.AspNetCore.Hosting;
@@ -25,6 +26,7 @@ internal sealed class TestGate : IDisposable
                 services.AddSingleton(reader);
                 services.AddSingleton<IErpWriter>(Writer);
                 services.AddSingleton<IEvidenceLedger>(Ledger);
+                services.AddSingleton<IApprovalService>(Approvals);
                 services.AddSingleton<TimeProvider>(new FixedClock());
             });
         });
@@ -35,6 +37,8 @@ internal sealed class TestGate : IDisposable
     public FakeErpWriter Writer { get; } = new();
 
     public FakeLedger Ledger { get; } = new();
+
+    public FakeApprovals Approvals { get; } = new();
 
     public async Task<McpClient> ConnectAsync()
     {
@@ -118,4 +122,58 @@ internal sealed class FakeErpWriter : IErpWriter
             ?? bill.NetAmount + decimal.Round(bill.NetAmount * bill.VatRate / 100m, 2, MidpointRounding.AwayFromZero);
         return Task.FromResult(new CreatedBill(42, total, "draft"));
     }
+}
+
+/// <summary>Keeps tasks in memory. The real service is tested against PostgreSQL in Gate.Approvals.Tests.</summary>
+internal sealed class FakeApprovals : IApprovalService
+{
+    private readonly List<ApprovalTask> _tasks = [];
+
+    public bool IsDown { get; set; }
+
+    public IReadOnlyList<ApprovalTask> Tasks => _tasks;
+
+    public Task<ApprovalTask> CreateAsync(NewApprovalTask input, CancellationToken cancellationToken)
+    {
+        if (IsDown)
+        {
+            throw new TimeoutException("approval store unreachable");
+        }
+
+        var task = new ApprovalTask
+        {
+            Id = Guid.NewGuid(),
+            CreatedAt = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero),
+            ExpiresAt = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero),
+            Status = ApprovalStatus.Pending,
+            Tool = input.Tool,
+            AgentId = input.AgentId,
+            RequestJson = input.RequestJson,
+            RequestHash = ApprovalService.HashOf(input.RequestJson),
+            GrossAmount = input.GrossAmount,
+            Currency = input.Currency,
+            RequiredRole = input.RequiredRole,
+            Reason = input.Reason,
+            PolicyVersion = "sha256:test",
+            DecisionEventId = input.DecisionEventId,
+        };
+        _tasks.Add(task);
+        return Task.FromResult(task);
+    }
+
+    public void Add(ApprovalTask task) => _tasks.Add(task);
+
+    public Task<ApprovalTask?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(_tasks.FirstOrDefault(t => t.Id == id));
+
+    public Task<IReadOnlyList<ApprovalTask>> ListAsync(int limit, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ApprovalTask>>([.. _tasks.Take(limit)]);
+
+    public Task<ApprovalOutcome> ApproveAsync(Guid id, Approver approver, string? comment, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<ApprovalOutcome> RejectAsync(Guid id, Approver approver, string comment, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<int> ExpireDueAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 }

@@ -23,6 +23,18 @@ public sealed class ApprovalServiceTests(DatabaseServer server)
         Assert.Equal(["approval_requested"], await gate.EventTypesAsync());
     }
 
+    // The agent is told the expiry time. It must be the time the database keeps, to the microsecond.
+    [Fact]
+    public async Task Returns_the_expiry_time_that_is_stored()
+    {
+        await using var gate = new ApprovalHarness(await server.CreateDatabaseAsync());
+        gate.Clock.Now = gate.Clock.Now.AddTicks(2_358_741);
+
+        var task = await gate.CreateAsync();
+
+        Assert.Equal((await gate.ReloadAsync(task.Id)).ExpiresAt, task.ExpiresAt);
+    }
+
     [Fact]
     public async Task Opens_no_task_when_the_request_cannot_be_recorded()
     {

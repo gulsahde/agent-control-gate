@@ -1,5 +1,7 @@
 using System.ComponentModel;
-using Gate.Erp;
+using System.Text.Json;
+using Gate.Api.Bills;
+using Gate.Approvals;
 using Gate.Evidence;
 using Gate.Policies;
 using ModelContextProtocol;
@@ -12,7 +14,8 @@ public sealed record AgentIdentity(string AgentId);
 
 [McpServerToolType]
 public sealed class ErpWriteTools(
-    IErpWriter erp,
+    DraftBillCreator drafts,
+    IApprovalService approvals,
     IEvidenceLedger ledger,
     ApprovalMatrix approvalMatrix,
     AgentIdentity agent,
@@ -29,7 +32,8 @@ public sealed class ErpWriteTools(
         UseStructuredContent = true)]
     [Description("Register one vendor bill. The gate checks it against the approval matrix and records "
         + "the decision. If no approval is needed, the gate creates the bill as a draft in the ERP. "
-        + "Otherwise nothing is created and the result says who must approve.")]
+        + "If approval is needed, the gate opens an approval task and creates the bill only after a "
+        + "person approves it. Use get_approval_status to follow the task.")]
     public async Task<RegisterBillResult> RegisterVendorBillAsync(
         [Description("The vendor reference, for example AGC-V001.")] string vendorReference,
         [Description("The bill number printed on the vendor's invoice.")] string vendorInvoiceNumber,
@@ -47,90 +51,74 @@ public sealed class ErpWriteTools(
 
         // The gate, not the model, computes the gross amount the rule is applied to.
         var problem = Validate(request);
-        decimal? gross = problem is null ? GrossAmount(request.NetAmount, request.VatRate) : null;
+        decimal? gross = problem is null ? request.GrossAmount() : null;
         var decision = gross is { } amount
             ? approvalMatrix.Evaluate(amount, request.Currency)
             : new Decision(Outcome.Deny, null, problem!);
 
         // No decision acts before it is recorded. If the ledger is down, nothing happens.
-        var recorded = await RecordAsync(
-            "decision",
-            new { request, grossAmount = gross, outcome = decision.Outcome.ToString(), decision.Approver, decision.Reason },
-            "The decision could not be recorded, so nothing was done.",
-            cancellationToken);
+        var recorded = await RecordDecisionAsync(request, gross, decision, cancellationToken);
 
-        if (decision.Outcome == Outcome.Deny)
+        switch (decision.Outcome)
         {
-            return new RegisterBillResult("denied", decision.Reason, null, gross, null, recorded.Id);
-        }
+            case Outcome.Deny:
+                return new RegisterBillResult("denied", decision.Reason, null, gross, null, null, null, recorded.Id);
 
-        if (decision.Outcome == Outcome.RequireApproval)
-        {
-            return new RegisterBillResult("approval_required",
-                decision.Reason + " Nothing was created in the ERP.", decision.Approver, gross, null, recorded.Id);
-        }
+            case Outcome.RequireApproval:
+                var task = await OpenTaskAsync(request, gross!.Value, decision, recorded.Id, cancellationToken);
+                return new RegisterBillResult("approval_pending",
+                    decision.Reason + " Nothing is created until a person approves.",
+                    decision.Approver, gross, null, task.Id, task.ExpiresAt, recorded.Id);
 
-        return await CreateDraftAsync(request, gross!.Value, recorded.Id, decision.Reason, cancellationToken);
+            default:
+                var result = await drafts.CreateAsync(request, recorded.Id, agent.AgentId, cancellationToken);
+                return result.Succeeded
+                    ? new RegisterBillResult("created_as_draft", decision.Reason + " " + result.Message,
+                        null, gross, result.ErpId, null, null, recorded.Id)
+                    : throw new McpException(result.Message);
+        }
     }
 
-    private async Task<RegisterBillResult> CreateDraftAsync(
-        BillRequest request, decimal gross, long decisionId, string reason, CancellationToken cancellationToken)
-    {
-        CreatedBill created;
-        try
-        {
-            created = await erp.CreateDraftBillAsync(
-                new DraftBill(request.VendorReference, request.VendorInvoiceNumber, request.InvoiceDate,
-                    request.DueDate, request.Description, request.NetAmount, request.VatRate, request.Currency),
-                cancellationToken);
-        }
-        catch (ErpException error)
-        {
-            logger.LogError(error, "ERP write failed after decision {DecisionId}", decisionId);
-            await RecordAsync("erp_write_failed", new { decisionId, error = error.Message },
-                "The ERP write failed, and the failure could not be recorded.", cancellationToken);
-            throw new McpException(error.Message);
-        }
-
-        // The decision was made on the gate's gross amount. The ERP must have booked the same one.
-        if (created.TotalAmount != gross)
-        {
-            await RecordAsync("erp_amount_mismatch",
-                new { decisionId, created.ErpId, grossAmount = gross, erpTotalAmount = created.TotalAmount },
-                $"Draft bill {created.ErpId} has a different total, and this could not be recorded.",
-                cancellationToken);
-            throw new McpException(FormattableString.Invariant(
-                $"The ERP computed a total of {created.TotalAmount} instead of {gross} for draft bill {created.ErpId}. ")
-                + "A person must check this bill.");
-        }
-
-        var done = await RecordAsync("erp_write_succeeded",
-            new { decisionId, created.ErpId, erpTotalAmount = created.TotalAmount, created.State },
-            $"Draft bill {created.ErpId} was created, but this could not be recorded.",
-            cancellationToken);
-        return new RegisterBillResult("created_as_draft",
-            reason + " The bill was created as a draft.", null, gross, created.ErpId, done.Id);
-    }
-
-    private async Task<EvidenceEvent> RecordAsync(
-        string eventType, object payload, string failureMessage, CancellationToken cancellationToken)
+    private async Task<EvidenceEvent> RecordDecisionAsync(
+        BillRequest request, decimal? gross, Decision decision, CancellationToken cancellationToken)
     {
         try
         {
             return await ledger.AppendAsync(
-                new NewEvidenceEvent(eventType, agent.AgentId, RegisterVendorBill, approvalMatrix.Version, payload),
+                new NewEvidenceEvent("decision", agent.AgentId, RegisterVendorBill, approvalMatrix.Version, new
+                {
+                    request,
+                    grossAmount = gross,
+                    outcome = decision.Outcome.ToString(),
+                    decision.Approver,
+                    decision.Reason,
+                }),
                 cancellationToken);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            logger.LogCritical(error, "Evidence ledger write failed for {EventType}", eventType);
-            throw new McpException(failureMessage);
+            logger.LogCritical(error, "Evidence ledger write failed for a decision");
+            throw new McpException("The decision could not be recorded, so nothing was done.");
         }
     }
 
-    // Odoo rounds VAT half away from zero (0.285 → 0.29). decimal.Round's default would give 0.28.
-    internal static decimal GrossAmount(decimal netAmount, int vatRate) =>
-        netAmount + decimal.Round(netAmount * vatRate / 100m, 2, MidpointRounding.AwayFromZero);
+    private async Task<ApprovalTask> OpenTaskAsync(
+        BillRequest request, decimal gross, Decision decision, long decisionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await approvals.CreateAsync(
+                new NewApprovalTask(RegisterVendorBill, agent.AgentId,
+                    JsonSerializer.Serialize(request, VendorBillExecutor.Json),
+                    gross, request.Currency, decision.Approver!, decision.Reason, decisionId),
+                cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            logger.LogCritical(error, "Approval task for decision {DecisionId} could not be opened", decisionId);
+            throw new McpException("The approval task could not be opened, so nothing was done.");
+        }
+    }
 
     private string? Validate(BillRequest request)
     {
@@ -176,13 +164,11 @@ public sealed class ErpWriteTools(
     }
 }
 
-public sealed record BillRequest(
-    string VendorReference, string VendorInvoiceNumber, DateOnly InvoiceDate, DateOnly? DueDate,
-    string Description, decimal NetAmount, int VatRate, string Currency);
-
-/// <param name="Status">created_as_draft, approval_required or denied.</param>
+/// <param name="Status">created_as_draft, approval_pending or denied.</param>
 /// <param name="GrossAmount">Computed by the gate. Empty when the request itself was invalid.</param>
 /// <param name="ErpBillId">Set only when a draft bill was created.</param>
-/// <param name="EvidenceId">The ledger event that records the outcome.</param>
+/// <param name="ApprovalTaskId">Set only when approval is needed. Pass it to get_approval_status.</param>
+/// <param name="EvidenceId">The ledger event with the gate's decision.</param>
 public sealed record RegisterBillResult(
-    string Status, string Reason, string? Approver, decimal? GrossAmount, int? ErpBillId, long EvidenceId);
+    string Status, string Reason, string? Approver, decimal? GrossAmount, int? ErpBillId,
+    Guid? ApprovalTaskId, DateTimeOffset? ApprovalExpiresAt, long EvidenceId);

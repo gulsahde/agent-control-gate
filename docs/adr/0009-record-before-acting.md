@@ -20,6 +20,7 @@ The flow of `register_vendor_bill`:
 5. Append the result: `erp_write_succeeded`, `erp_write_failed` or `erp_amount_mismatch`.
 
 `approval_required` creates nothing yet. Approval tasks come in week 3.
+(Update: the status is now `approval_pending` and opens an approval task. See ADR-0012.)
 
 Every event carries the agent id, the tool name and the policy version.
 

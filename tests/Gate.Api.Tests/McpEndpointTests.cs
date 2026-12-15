@@ -17,15 +17,16 @@ public sealed class McpEndpointTests : IDisposable
 
     // A new tool must be a deliberate decision, so the list is pinned here.
     // There is no generic "write record" tool: each write is one narrow business action.
+    // The agent can follow an approval, but no tool lets it approve.
     [Fact]
-    public async Task Offers_three_read_tools_and_one_narrow_write_tool()
+    public async Task Offers_read_tools_and_one_narrow_write_tool()
     {
         await using var client = await _gate.ConnectAsync();
 
         var tools = (await client.ListToolsAsync()).ToDictionary(t => t.Name);
 
         Assert.Equal(
-            ["get_vendor", "list_open_bills", "list_purchase_orders", "register_vendor_bill"],
+            ["get_approval_status", "get_vendor", "list_open_bills", "list_purchase_orders", "register_vendor_bill"],
             tools.Keys.Order());
         Assert.All(
             tools.Values.Where(t => t.Name != "register_vendor_bill"),

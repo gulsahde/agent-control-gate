@@ -11,13 +11,28 @@ namespace Gate.Approvals;
 /// Opens, decides and expires approval tasks. Every change of state is also written to the
 /// evidence ledger; the task table is working state, the ledger is the evidence.
 /// </summary>
+public interface IApprovalService
+{
+    Task<ApprovalTask> CreateAsync(NewApprovalTask input, CancellationToken cancellationToken);
+
+    Task<ApprovalTask?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ApprovalTask>> ListAsync(int limit, CancellationToken cancellationToken);
+
+    Task<ApprovalOutcome> ApproveAsync(Guid id, Approver approver, string? comment, CancellationToken cancellationToken);
+
+    Task<ApprovalOutcome> RejectAsync(Guid id, Approver approver, string comment, CancellationToken cancellationToken);
+
+    Task<int> ExpireDueAsync(CancellationToken cancellationToken);
+}
+
 public sealed class ApprovalService(
     ApprovalDbContext db,
     IEvidenceLedger ledger,
     ApprovalMatrix policy,
     IApprovedActionExecutor executor,
     TimeProvider clock,
-    ILogger<ApprovalService> logger)
+    ILogger<ApprovalService> logger) : IApprovalService
 {
     public const string GateActor = "gate";
     private const int MaxCommentLength = 500;
@@ -25,7 +40,9 @@ public sealed class ApprovalService(
     /// <summary>Records the request in the ledger, then opens the task. If the ledger fails, no task exists.</summary>
     public async Task<ApprovalTask> CreateAsync(NewApprovalTask input, CancellationToken cancellationToken)
     {
+        // PostgreSQL keeps microseconds. Cut the rest now, so the agent sees the stored expiry time.
         var now = clock.GetUtcNow();
+        now = now.AddTicks(-(now.Ticks % 10));
         var task = new ApprovalTask
         {
             Id = Guid.NewGuid(),
