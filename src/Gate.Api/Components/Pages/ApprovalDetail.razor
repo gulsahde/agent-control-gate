@@ -1,0 +1,151 @@
+@page "/approvals/{Id:guid}"
+@attribute [Authorize]
+@inject IApprovalService Approvals
+@inject ApproverDirectory Directory
+@inject ApprovalMatrix Policy
+@inject TimeProvider Clock
+@inject ILogger<ApprovalDetail> Logger
+
+<p><a href="/approvals">← All tasks</a></p>
+
+@if (_outcome is { } outcome)
+{
+    <div class="message @(outcome.Succeeded ? "ok" : "error")">@outcome.Message</div>
+}
+
+@if (_task is null)
+{
+    <div class="box">There is no approval task with this id.</div>
+}
+else
+{
+    var bill = TaskView.Bill(_task);
+    var status = TaskView.Status(_task.Status);
+
+    <div class="box">
+        <h1>@(bill?.VendorInvoiceNumber ?? "Approval task") <span class="status @status">@status</span></h1>
+        <dl>
+            <dt>Vendor</dt><dd>@(bill?.VendorReference ?? "?")</dd>
+            <dt>Invoice date</dt><dd>@bill?.InvoiceDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</dd>
+            <dt>Due date</dt><dd>@(bill?.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "—")</dd>
+            <dt>Description</dt><dd>@bill?.Description</dd>
+            <dt>Net amount</dt><dd>@(bill is null ? "?" : TaskView.Money(bill.NetAmount, bill.Currency))</dd>
+            <dt>VAT rate</dt><dd>@bill?.VatRate %</dd>
+            <dt>Gross amount</dt><dd><strong>@TaskView.Money(_task.GrossAmount, _task.Currency)</strong></dd>
+            <dt>Why approval?</dt><dd>@_task.Reason</dd>
+            <dt>Needs role</dt><dd>@_task.RequiredRole</dd>
+            <dt>Asked by agent</dt><dd>@_task.AgentId</dd>
+            <dt>Opened</dt><dd>@TaskView.Time(_task.CreatedAt)</dd>
+            <dt>Expires</dt><dd>@TaskView.Time(_task.ExpiresAt)</dd>
+            <dt>Policy version</dt><dd><code>@_task.PolicyVersion</code></dd>
+            <dt>Request hash</dt><dd><code>@Convert.ToHexStringLower(_task.RequestHash)</code></dd>
+            @if (_task.DecidedBy is not null)
+            {
+                <dt>Decided by</dt><dd>@_task.DecidedBy (@_task.DecidedRole), @TaskView.Time(_task.DecidedAt)</dd>
+                <dt>Comment</dt><dd>@(_task.DecisionComment ?? "—")</dd>
+            }
+            @if (_task.ErpId is { } erpId)
+            {
+                <dt>Odoo draft bill</dt><dd>@erpId</dd>
+            }
+            @if (_task.Failure is not null)
+            {
+                <dt>Failure</dt><dd>@_task.Failure</dd>
+            }
+        </dl>
+    </div>
+
+    @if (_task.Status == ApprovalStatus.Pending)
+    {
+        @if (!CanDecide)
+        {
+            <div class="box">
+                Your role (@_approver?.Role) cannot decide this task. It needs @_task.RequiredRole or higher.
+            </div>
+        }
+        else
+        {
+            <div class="box">
+                <h2>Approve</h2>
+                <p>The gate will create exactly this draft bill in Odoo. The agent cannot change it.</p>
+                <EditForm Model="ApproveInput" FormName="approve" OnSubmit="ApproveAsync" method="post">
+                    <label for="approve-comment">Comment (optional)</label>
+                    <InputTextArea id="approve-comment" @bind-Value="ApproveInput.Comment" maxlength="500" />
+                    <div><button type="submit" class="approve">Approve and create the draft</button></div>
+                </EditForm>
+            </div>
+            <div class="box">
+                <h2>Reject</h2>
+                <EditForm Model="RejectInput" FormName="reject" OnSubmit="RejectAsync" method="post">
+                    <label for="reject-reason">Reason (required)</label>
+                    <InputTextArea id="reject-reason" @bind-Value="RejectInput.Comment" maxlength="500" required />
+                    <div><button type="submit" class="reject">Reject</button></div>
+                </EditForm>
+            </div>
+        }
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "approve")] private DecisionInput ApproveInput { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "reject")] private DecisionInput RejectInput { get; set; } = default!;
+
+    private ApprovalTask? _task;
+    private Approver? _approver;
+    private ApprovalOutcome? _outcome;
+
+    // Only to show or hide the forms. The approval service checks role and time again on submit.
+    private bool CanDecide =>
+        _task is not null && _approver is not null
+        && Policy.Approval.CanApprove(_approver.Role, _task.RequiredRole)
+        && _task.ExpiresAt > Clock.GetUtcNow();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Set here, not with an initializer: the form post sets these properties.
+        ApproveInput ??= new();
+        RejectInput ??= new();
+        _approver = Directory.Find(HttpContext.User.Identity?.Name);
+        _task = await Approvals.FindAsync(Id, CancellationToken.None);
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (_approver is null)
+        {
+            _outcome = NotAnApprover;
+            return;
+        }
+
+        _outcome = await Approvals.ApproveAsync(Id, _approver, Blank(ApproveInput.Comment), CancellationToken.None);
+        Logger.LogInformation("Approver {UserName} approved task {TaskId}: {Status}", _approver.UserName, Id, _outcome.Status);
+        _task = await Approvals.FindAsync(Id, CancellationToken.None);
+    }
+
+    private async Task RejectAsync()
+    {
+        if (_approver is null)
+        {
+            _outcome = NotAnApprover;
+            return;
+        }
+
+        _outcome = await Approvals.RejectAsync(Id, _approver, RejectInput.Comment?.Trim() ?? "", CancellationToken.None);
+        Logger.LogInformation("Approver {UserName} rejected task {TaskId}: {Status}", _approver.UserName, Id, _outcome.Status);
+        _task = await Approvals.FindAsync(Id, CancellationToken.None);
+    }
+
+    private static readonly ApprovalOutcome NotAnApprover = new(false, null, "You are not an approver.");
+
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private sealed class DecisionInput
+    {
+        public string? Comment { get; set; }
+    }
+}

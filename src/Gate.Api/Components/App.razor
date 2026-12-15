@@ -1,0 +1,37 @@
+@* The approval screen is rendered on the server as plain HTML. Forms are normal POST requests:
+   no browser script is needed, and every request is checked on its own. *@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Approvals · Agent Control Gate</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 0; color: #1f2328; background: #f6f8fa; }
+        header { background: #24292f; color: #fff; padding: .8rem 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+        header a { color: #fff; text-decoration: none; font-weight: 600; }
+        header form { display: inline; margin-left: 1rem; }
+        main { max-width: 60rem; margin: 1.5rem auto; padding: 0 1.5rem; }
+        table { border-collapse: collapse; width: 100%; background: #fff; }
+        th, td { border-bottom: 1px solid #d0d7de; padding: .5rem; text-align: left; vertical-align: top; }
+        td.amount { text-align: right; font-variant-numeric: tabular-nums; }
+        .box { background: #fff; border: 1px solid #d0d7de; border-radius: 6px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+        .status { font-weight: 600; text-transform: uppercase; font-size: .85rem; }
+        .pending { color: #9a6700; } .executed { color: #1a7f37; } .rejected, .expired, .execution_failed { color: #cf222e; }
+        .message { padding: .75rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
+        .message.ok { background: #dafbe1; } .message.error { background: #ffebe9; }
+        label { display: block; margin: .5rem 0 .25rem; }
+        input[type=text], input[type=password], textarea { width: 100%; max-width: 30rem; padding: .4rem; box-sizing: border-box; }
+        button { padding: .45rem 1rem; margin-top: .5rem; cursor: pointer; }
+        button.approve { background: #1a7f37; color: #fff; border: 0; border-radius: 6px; }
+        button.reject { background: #cf222e; color: #fff; border: 0; border-radius: 6px; }
+        dl { display: grid; grid-template-columns: 12rem 1fr; gap: .3rem 1rem; margin: 0; }
+        dt { color: #57606a; } dd { margin: 0; }
+        code { font-size: .85rem; }
+    </style>
+    <HeadOutlet />
+</head>
+<body>
+    <Routes />
+</body>
+</html>

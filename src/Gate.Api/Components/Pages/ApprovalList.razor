@@ -1,0 +1,40 @@
+@page "/approvals"
+@attribute [Authorize]
+@inject IApprovalService Approvals
+
+<h1>Approval tasks</h1>
+<p>Pending tasks first. A task that is not decided in time expires, and nothing is created.</p>
+
+@if (_tasks.Count == 0)
+{
+    <div class="box">There are no approval tasks.</div>
+}
+else
+{
+    <table>
+        <thead>
+            <tr><th>Status</th><th>Vendor</th><th>Invoice</th><th>Gross amount</th><th>Needs</th><th>Expires</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var task in _tasks)
+            {
+                var bill = TaskView.Bill(task);
+                var status = TaskView.Status(task.Status);
+                <tr>
+                    <td><span class="status @status">@status</span></td>
+                    <td>@(bill?.VendorReference ?? "?")</td>
+                    <td><a href="/approvals/@task.Id">@(bill?.VendorInvoiceNumber ?? task.Id.ToString())</a></td>
+                    <td class="amount">@TaskView.Money(task.GrossAmount, task.Currency)</td>
+                    <td>@task.RequiredRole</td>
+                    <td>@TaskView.Time(task.ExpiresAt)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<ApprovalTask> _tasks = [];
+
+    protected override async Task OnInitializedAsync() => _tasks = await Approvals.ListAsync(100, CancellationToken.None);
+}

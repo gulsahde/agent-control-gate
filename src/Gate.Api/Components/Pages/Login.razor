@@ -1,0 +1,71 @@
+@page "/approvals/login"
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Authentication.Cookies
+@inject ApproverDirectory Directory
+@inject NavigationManager Navigation
+@inject ILogger<Login> Logger
+
+<div class="box">
+    <h1>Sign in</h1>
+    <p>Only approvers can sign in here. The agent has no account on this screen.</p>
+
+    @if (_failed)
+    {
+        <div class="message error">Wrong user name or password.</div>
+    }
+
+    <EditForm Model="Input" FormName="login" OnSubmit="SignInAsync" method="post">
+        <label for="user">User name</label>
+        <InputText id="user" @bind-Value="Input.UserName" autocomplete="username" />
+        <label for="password">Password</label>
+        <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" />
+        <div><button type="submit">Sign in</button></div>
+    </EditForm>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "login")] private LoginInput Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private bool _failed;
+
+    // Set here, not with an initializer: the form post sets these properties.
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task SignInAsync()
+    {
+        var approver = Directory.Verify(Input.UserName ?? "", Input.Password ?? "");
+        if (approver is null)
+        {
+            // The same answer for an unknown user and a wrong password: it does not reveal user names.
+            Logger.LogWarning("Failed sign-in for approver {UserName}", Input.UserName);
+            _failed = true;
+            return;
+        }
+
+        // The cookie holds only the user name. The role is looked up again for every action.
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, approver.UserName)],
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+        Logger.LogInformation("Approver {UserName} signed in", approver.UserName);
+
+        Navigation.NavigateTo(SafeReturnUrl(ReturnUrl));
+    }
+
+    // Only a page of this screen. Anything else could send the person to another site after sign-in.
+    public static string SafeReturnUrl(string? url) =>
+        url is not null && (url == "/approvals" || url.StartsWith("/approvals/", StringComparison.Ordinal))
+            && !url.Contains("//", StringComparison.Ordinal) && !url.Contains('\\')
+            ? url
+            : "/approvals";
+
+    private sealed class LoginInput
+    {
+        public string? UserName { get; set; }
+
+        public string? Password { get; set; }
+    }
+}

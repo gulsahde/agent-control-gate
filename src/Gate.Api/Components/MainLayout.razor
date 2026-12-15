@@ -1,0 +1,31 @@
+@inherits LayoutComponentBase
+@inject ApproverDirectory Directory
+
+<header>
+    <a href="/approvals">Agent Control Gate · Approvals</a>
+    @if (Approver is { } approver)
+    {
+        <span>
+            @Directory.DisplayName(approver.UserName) (@approver.Role)
+            <form method="post" action="/approvals/logout">
+                <AntiforgeryToken />
+                <button type="submit">Sign out</button>
+            </form>
+        </span>
+    }
+</header>
+<main>
+    @Body
+</main>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private Approver? Approver { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = AuthenticationState is null ? null : (await AuthenticationState).User;
+        Approver = Directory.Find(user?.Identity?.Name);
+    }
+}

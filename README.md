@@ -13,7 +13,8 @@ Early development. Working today, over a local Odoo:
 | `get_vendor` | Reads one vendor. Bank account numbers are masked. |
 | `list_open_bills` | Lists unpaid bills and the days until they are due. |
 | `list_purchase_orders` | Lists confirmed purchase orders. |
-| `register_vendor_bill` | Checks a bill against the [approval matrix](policies/approval-matrix.yaml), records the decision, and creates the bill as a draft only if no approval is needed. |
+| `register_vendor_bill` | Checks a bill against the [approval matrix](policies/approval-matrix.yaml) and records the decision. Below the limit it creates a draft bill. Above it, it opens an approval task. |
+| `get_approval_status` | Shows the state of the agent's own approval task. The agent cannot approve. |
 
 How a write request is handled:
 
@@ -22,9 +23,19 @@ agent ── register_vendor_bill ──► gate
                                    1. check the input, compute the gross amount
                                    2. approval matrix → allow / approval required / deny
                                    3. record the decision in the ledger (if this fails: stop)
-                                   4. allow only: create a draft bill in Odoo
-                                   5. record the result
+                                   4. allow: create a draft bill in Odoo and record the result
+                                      approval required: open an approval task (48 hours)
+
+person ── approval screen (/approvals) ──► gate
+                                   5. check role, expiry, policy and request hash again
+                                   6. approve: the gate creates the stored bill in Odoo
+                                      reject or no decision in time: nothing is created
 ```
+
+- Approvers sign in on the [approval screen](docs/adr/0013-approval-screen-and-sign-in.md).
+  A finance director may decide a manager's task, but not the other way round.
+- After approval the gate executes the request it stored, not a new one from the agent
+  ([ADR-0012](docs/adr/0012-gate-executes-the-stored-request.md)).
 
 - The agent has no ERP credentials. The gate reads with a read-only Odoo account and writes
   with a second account that can create bills but not change bank accounts.
@@ -33,8 +44,9 @@ agent ── register_vendor_bill ──► gate
   blocks updates and deletes for every role, and `verify-ledger` recomputes the chain.
 - A [Python agent skeleton](agent/README.md) uses the tools with a scripted model.
 
-Not implemented yet: approval tasks, payments and bank detail changes, fact gathering, further
-rules (segregation of duties, duplicates, split payments) and agent authentication.
+Not implemented yet: payments and bank detail changes, fact gathering, further rules
+(segregation of duties, duplicates, split payments), agent authentication and e-mail
+notifications for approvers.
 Design decisions are in [docs/adr](docs/adr).
 
 ## Run it

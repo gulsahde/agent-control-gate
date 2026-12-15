@@ -21,6 +21,8 @@ internal sealed class TestGate : IDisposable
             builder.UseSetting("ODOO_API_KEY", "test-key");
             builder.UseSetting("ODOO_WRITE_API_KEY", "test-write-key");
             builder.UseSetting("GATE_WRITER_PASSWORD", "test-password");
+            builder.UseSetting("APPROVER_ANNA_PASSWORD", AnnaPassword);
+            builder.UseSetting("APPROVER_FELIX_PASSWORD", FelixPassword);
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton(reader);
@@ -31,6 +33,10 @@ internal sealed class TestGate : IDisposable
             });
         });
     }
+
+    public const string AnnaPassword = "anna-test-password";
+
+    public const string FelixPassword = "felix-test-password";
 
     public WebApplicationFactory<Program> Factory { get; }
 
@@ -169,11 +175,20 @@ internal sealed class FakeApprovals : IApprovalService
     public Task<IReadOnlyList<ApprovalTask>> ListAsync(int limit, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ApprovalTask>>([.. _tasks.Take(limit)]);
 
-    public Task<ApprovalOutcome> ApproveAsync(Guid id, Approver approver, string? comment, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    /// <summary>Every approve and reject call, as the screen made it.</summary>
+    public List<(string Action, Guid Id, Approver Approver, string? Comment)> Decisions { get; } = [];
 
-    public Task<ApprovalOutcome> RejectAsync(Guid id, Approver approver, string comment, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task<ApprovalOutcome> ApproveAsync(Guid id, Approver approver, string? comment, CancellationToken cancellationToken)
+    {
+        Decisions.Add(("approve", id, approver, comment));
+        return Task.FromResult(new ApprovalOutcome(true, ApprovalStatus.Executed, "Draft bill 42 was created."));
+    }
+
+    public Task<ApprovalOutcome> RejectAsync(Guid id, Approver approver, string comment, CancellationToken cancellationToken)
+    {
+        Decisions.Add(("reject", id, approver, comment));
+        return Task.FromResult(new ApprovalOutcome(true, ApprovalStatus.Rejected, "The task was rejected. Nothing was created."));
+    }
 
     public Task<int> ExpireDueAsync(CancellationToken cancellationToken) => Task.FromResult(0);
 }

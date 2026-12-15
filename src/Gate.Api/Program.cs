@@ -1,5 +1,7 @@
 using System.Net.Http.Headers;
 using Gate.Api;
+using Gate.Api.Approvals;
+using Gate.Api.Components;
 using Gate.Api.Bills;
 using Gate.Api.Tools;
 using Gate.Approvals;
@@ -7,6 +9,9 @@ using Gate.Erp;
 using Gate.Erp.Odoo;
 using Gate.Evidence;
 using Gate.Policies;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -47,7 +52,15 @@ builder.Services.AddSingleton(new OdooWriterOptions(
     odoo.GetSection("PurchaseTaxes").GetChildren().ToDictionary(tax => int.Parse(tax.Key), tax => tax.Value!)));
 
 var policyPath = Path.Combine(builder.Environment.ContentRootPath, config["Policies:ApprovalMatrix"]!);
-builder.Services.AddSingleton(ApprovalMatrixLoader.Load(policyPath));
+var approvalMatrix = ApprovalMatrixLoader.Load(policyPath);
+builder.Services.AddSingleton(approvalMatrix);
+
+// Approvers sign in on the approval screen. Their passwords are secrets, like the gate's own keys.
+var approvers = new ApproverDirectory(
+    config.GetSection("Approvers:Users").GetChildren().Select(user => new ApproverAccount(
+        user["UserName"]!, user["DisplayName"]!, user["Role"]!, Secret(user["PasswordSetting"]!))),
+    approvalMatrix.Approval);
+builder.Services.AddSingleton(approvers);
 
 var evidence = config.GetSection("Evidence");
 var ledgerConnection = new NpgsqlConnectionStringBuilder
@@ -73,6 +86,32 @@ builder.Services.AddHostedService<ApprovalExpiryWorker>();
 builder.Services.AddSingleton(new AgentIdentity(config["Gate:AgentId"]!));
 builder.Services.AddSingleton(TimeProvider.System);
 
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.LoginPath = "/approvals/login";
+        options.AccessDeniedPath = "/approvals/login";
+        options.Cookie.Name = "agc_approver";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.SlidingExpiration = false;
+        // A user removed from the settings loses access at once, even with a valid cookie.
+        options.Events.OnValidatePrincipal = context =>
+        {
+            if (approvers.Find(context.Principal?.Identity?.Name) is null)
+            {
+                context.RejectPrincipal();
+            }
+
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddRazorComponents();
+
 builder.Services
     .AddMcpServer()
     .WithHttpTransport(options => options.Stateless = true)
@@ -82,7 +121,21 @@ builder.Services
 
 var app = builder.Build();
 
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+// The agent's door. It does not use the approvers' cookie, so the agent cannot act as an approver.
 app.MapMcp("/mcp");
+
+// The people's door: the approval screen.
+app.MapRazorComponents<App>();
+app.MapPost("/approvals/logout", async (HttpContext context, IAntiforgery antiforgery) =>
+{
+    await antiforgery.ValidateRequestAsync(context);
+    await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/approvals/login");
+}).DisableAntiforgery(); // validated above, because this endpoint reads no form fields
 
 app.Run();
 

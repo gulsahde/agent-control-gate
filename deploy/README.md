@@ -67,5 +67,9 @@ dotnet run --project src/Gate.Api
 ```
 
 It listens on http://localhost:5100/mcp and, in development, reads `ODOO_API_KEY`,
-`ODOO_WRITE_API_KEY` and `GATE_WRITER_PASSWORD` from `deploy/.env`. It refuses to start
-without any of them, or with a broken `policies/approval-matrix.yaml`.
+`ODOO_WRITE_API_KEY`, `GATE_WRITER_PASSWORD`, `APPROVER_ANNA_PASSWORD` and
+`APPROVER_FELIX_PASSWORD` from `deploy/.env`. It refuses to start without any of them, with an
+approver password shorter than 12 characters, or with a broken `policies/approval-matrix.yaml`.
+
+The approval screen is at http://localhost:5100/approvals. Sign in as `anna.manager` (manager)
+or `felix.director` (finance director) with the password from `.env`.

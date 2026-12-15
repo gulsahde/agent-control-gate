@@ -1,5 +1,3 @@
-using System.Text.Json;
-using Gate.Api.Bills;
 using Gate.Approvals;
 using Gate.Erp;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,9 +8,6 @@ namespace Gate.Api.Tests;
 // What happens to a bill after register_vendor_bill opened an approval task.
 public sealed class ApprovedBillTests : IDisposable
 {
-    private static readonly BillRequest Bill = new(
-        "AGC-V001", "NB-2026-118", new DateOnly(2026, 12, 10), new DateOnly(2027, 1, 9), "Office paper", 4201.68m, 19, "EUR");
-
     private readonly TestGate _gate = new(new NoReads());
 
     [Fact]
@@ -122,27 +117,8 @@ public sealed class ApprovedBillTests : IDisposable
     public void Dispose() => _gate.Dispose();
 
     private static ApprovalTask Task(
-        decimal gross = 5000.00m, string tool = "register_vendor_bill", string? json = null, string agentId = "ap-agent-dev")
-    {
-        var requestJson = json ?? JsonSerializer.Serialize(Bill, VendorBillExecutor.Json);
-        return new ApprovalTask
-        {
-            Id = Guid.NewGuid(),
-            CreatedAt = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero),
-            ExpiresAt = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero),
-            Status = ApprovalStatus.Approved,
-            Tool = tool,
-            AgentId = agentId,
-            RequestJson = requestJson,
-            RequestHash = ApprovalService.HashOf(requestJson),
-            GrossAmount = gross,
-            Currency = "EUR",
-            RequiredRole = "manager",
-            Reason = "Needs a manager.",
-            PolicyVersion = "sha256:test",
-            DecisionEventId = 7,
-        };
-    }
+        decimal gross = 5000.00m, string tool = "register_vendor_bill", string? json = null, string agentId = "ap-agent-dev") =>
+        TestTasks.New(gross: gross, tool: tool, json: json, agentId: agentId, status: ApprovalStatus.Approved);
 
     private async Task<ExecutionResult> ExecuteAsync(ApprovalTask task)
     {
