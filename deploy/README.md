@@ -54,8 +54,8 @@ dotnet run --project src/Gate.Evidence.Cli -- verify-ledger
 ```
 
 `migrate` runs as the database owner. It creates the `evidence_events` table, the
-`gate_writer` and `ledger_reader` roles and the append-only trigger, and then sets the role
-passwords from `.env`. `verify-ledger` runs as `ledger_reader` and recomputes the hash chain:
+`gate_writer` and `ledger_reader` roles, the append-only trigger and the `approval_tasks`
+table, and then sets the role passwords from `.env`. `verify-ledger` runs as `ledger_reader` and recomputes the hash chain:
 exit code 0 means intact, 1 means broken.
 
 ## Run the gate

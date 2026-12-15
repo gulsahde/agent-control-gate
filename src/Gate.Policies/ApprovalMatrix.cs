@@ -5,12 +5,26 @@ namespace Gate.Policies;
 /// <param name="From">The lowest amount in this band, inclusive.</param>
 public sealed record ApprovalBand(decimal From, Outcome Outcome, string? Approver);
 
+/// <param name="ExpiresAfter">How long an approval task waits before it is rejected.</param>
+/// <param name="Roles">Approver roles, lowest to highest.</param>
+public sealed record ApprovalSettings(TimeSpan ExpiresAfter, IReadOnlyList<string> Roles)
+{
+    /// <summary>A role may approve tasks for itself and for every role below it.</summary>
+    public bool CanApprove(string role, string requiredRole)
+    {
+        var have = Roles.ToList().IndexOf(role);
+        var need = Roles.ToList().IndexOf(requiredRole);
+        return have >= 0 && need >= 0 && have >= need;
+    }
+}
+
 /// <summary>
 /// Decides who must approve a vendor bill, based on its gross amount.
 /// Build it with <see cref="ApprovalMatrixLoader"/>, which checks the bands.
 /// </summary>
 /// <param name="Version">A hash of the policy file, recorded with every decision.</param>
-public sealed record ApprovalMatrix(string Currency, IReadOnlyList<ApprovalBand> Bands, string Version)
+public sealed record ApprovalMatrix(
+    string Currency, IReadOnlyList<ApprovalBand> Bands, ApprovalSettings Approval, string Version)
 {
     public Decision Evaluate(decimal grossAmount, string currency)
     {

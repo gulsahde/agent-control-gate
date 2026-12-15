@@ -13,6 +13,8 @@ namespace Gate.Policies;
 /// </summary>
 public static partial class ApprovalMatrixLoader
 {
+    private const int MaxExpiryHours = 720;
+
     public static ApprovalMatrix Load(string path)
     {
         if (!File.Exists(path))
@@ -65,7 +67,36 @@ public static partial class ApprovalMatrixLoader
             }
         }
 
-        return new ApprovalMatrix(currency, result, VersionOf(yaml));
+        var approval = ToApprovalSettings(file.Approval);
+        foreach (var band in result.Where(b => b.Approver is not null))
+        {
+            if (!approval.Roles.Contains(band.Approver!))
+            {
+                throw new PolicyException($"Approver '{band.Approver}' is not listed in approval.roles.");
+            }
+        }
+
+        return new ApprovalMatrix(currency, result, approval, VersionOf(yaml));
+    }
+
+    private static ApprovalSettings ToApprovalSettings(ApprovalFile? approval)
+    {
+        if (approval?.ExpiresAfterHours is not ({ } hours and >= 1 and <= MaxExpiryHours))
+        {
+            throw new PolicyException($"approval.expires_after_hours must be between 1 and {MaxExpiryHours}.");
+        }
+
+        if (approval.Roles is not { Count: > 0 } roles || !roles.All(role => RoleName().IsMatch(role)))
+        {
+            throw new PolicyException("approval.roles must list role names, lowest to highest.");
+        }
+
+        if (roles.Distinct().Count() != roles.Count)
+        {
+            throw new PolicyException("approval.roles lists a role twice.");
+        }
+
+        return new ApprovalSettings(TimeSpan.FromHours(hours), roles);
     }
 
     private static ApprovalBand ToBand(BandFile band, int index)
@@ -110,6 +141,15 @@ public static partial class ApprovalMatrixLoader
         public string? Currency { get; set; }
 
         public List<BandFile>? Bands { get; set; }
+
+        public ApprovalFile? Approval { get; set; }
+    }
+
+    private sealed class ApprovalFile
+    {
+        public int? ExpiresAfterHours { get; set; }
+
+        public List<string>? Roles { get; set; }
     }
 
     private sealed class BandFile

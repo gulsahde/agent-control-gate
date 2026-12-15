@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gate.Evidence\Gate.Evidence.csproj" />
+    <ProjectReference Include="..\Gate.Approvals\Gate.Approvals.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

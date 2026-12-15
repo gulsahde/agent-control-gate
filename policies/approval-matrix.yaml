@@ -13,3 +13,9 @@ bands:
   - from: 50000.01
     outcome: require_approval
     approver: finance_director
+
+# An approval task that nobody decides in time is rejected (fail closed).
+# Roles are listed lowest to highest: a higher role may approve a task meant for a lower one.
+approval:
+  expires_after_hours: 48
+  roles: [manager, finance_director]

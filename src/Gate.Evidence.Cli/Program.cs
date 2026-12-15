@@ -1,8 +1,9 @@
 ﻿// Ledger administration, run from the repository root:
-//   dotnet run --project src/Gate.Evidence.Cli -- migrate        (as the database owner)
+//   dotnet run --project src/Gate.Evidence.Cli -- migrate        (as the database owner; ledger and approval tasks)
 //   dotnet run --project src/Gate.Evidence.Cli -- verify-ledger  (as ledger_reader, read-only)
 // Settings come from environment variables, then from deploy/.env (or --env-file <path>).
 // Exit codes: 0 = done / chain intact, 1 = chain broken, 2 = error.
+using Gate.Approvals;
 using Gate.Evidence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -28,12 +29,17 @@ catch (Exception error) when (error is NpgsqlException or InvalidOperationExcept
 
 async Task<int> MigrateAsync()
 {
-    await using var db = new EvidenceDbContext(EvidenceDbContext.Options(
-        ConnectionString(Setting("EVIDENCE_DB_USER"), Setting("EVIDENCE_DB_PASSWORD"))));
+    var owner = ConnectionString(Setting("EVIDENCE_DB_USER"), Setting("EVIDENCE_DB_PASSWORD"));
+    await using var db = new EvidenceDbContext(EvidenceDbContext.Options(owner));
     await db.Database.MigrateAsync();
+    await using (var approvals = new ApprovalDbContext(ApprovalDbContext.Options(owner)))
+    {
+        await approvals.Database.MigrateAsync();
+    }
+
     await LedgerRoles.EnableLoginAsync(db, LedgerRoles.Writer, Setting("GATE_WRITER_PASSWORD"), default);
     await LedgerRoles.EnableLoginAsync(db, LedgerRoles.Reader, Setting("LEDGER_READER_PASSWORD"), default);
-    Console.WriteLine("Ledger schema is up to date. Logins enabled for gate_writer and ledger_reader.");
+    Console.WriteLine("Ledger and approval schemas are up to date. Logins enabled for gate_writer and ledger_reader.");
     return 0;
 }
 

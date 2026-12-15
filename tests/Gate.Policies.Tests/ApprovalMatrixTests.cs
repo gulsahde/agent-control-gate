@@ -15,6 +15,9 @@ public class ApprovalMatrixTests
           - from: 50000.01
             outcome: require_approval
             approver: finance_director
+        approval:
+          expires_after_hours: 48
+          roles: [manager, finance_director]
         """;
 
     private readonly ApprovalMatrix _matrix = ApprovalMatrixLoader.Parse(Matrix);
@@ -86,8 +89,10 @@ public class ApprovalMatrixTests
     [Fact]
     public void Version_is_the_same_with_Windows_and_Linux_line_endings()
     {
-        var windows = ApprovalMatrixLoader.Parse(Matrix.Replace("\n", "\r\n"));
-        var linux = ApprovalMatrixLoader.Parse(Matrix.Replace("\r\n", "\n"));
+        // The source file itself may have either line ending, so start from LF.
+        var lf = Matrix.Replace("\r\n", "\n");
+        var windows = ApprovalMatrixLoader.Parse(lf.Replace("\n", "\r\n"));
+        var linux = ApprovalMatrixLoader.Parse(lf);
 
         Assert.Equal(linux.Version, windows.Version);
         Assert.StartsWith("sha256:", linux.Version);
@@ -99,6 +104,23 @@ public class ApprovalMatrixTests
         var changed = ApprovalMatrixLoader.Parse(Matrix.Replace("5000.00", "6000.00"));
 
         Assert.NotEqual(_matrix.Version, changed.Version);
+    }
+
+    [Theory]
+    [InlineData("manager", "manager", true)]
+    [InlineData("finance_director", "manager", true)]
+    [InlineData("manager", "finance_director", false)]
+    [InlineData("clerk", "manager", false)]
+    [InlineData("finance_director", "unknown", false)]
+    public void A_higher_role_may_approve_for_a_lower_one(string role, string required, bool allowed)
+    {
+        Assert.Equal(allowed, _matrix.Approval.CanApprove(role, required));
+    }
+
+    [Fact]
+    public void Reads_the_approval_expiry()
+    {
+        Assert.Equal(TimeSpan.FromHours(48), _matrix.Approval.ExpiresAfter);
     }
 
     // The file in the repository is the one the gate runs with. It must load.

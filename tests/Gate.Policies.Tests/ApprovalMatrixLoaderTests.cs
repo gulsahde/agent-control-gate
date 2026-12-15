@@ -75,6 +75,40 @@ public class ApprovalMatrixLoaderTests
           - from: 0.001
             outcome: allow
         """)]
+    [InlineData("no approval section", """
+        currency: EUR
+        bands:
+          - from: 0.01
+            outcome: allow
+        """)]
+    [InlineData("expiry of zero hours", """
+        currency: EUR
+        bands:
+          - from: 0.01
+            outcome: allow
+        approval:
+          expires_after_hours: 0
+          roles: [manager]
+        """)]
+    [InlineData("approver missing from roles", """
+        currency: EUR
+        bands:
+          - from: 0.01
+            outcome: require_approval
+            approver: manager
+        approval:
+          expires_after_hours: 48
+          roles: [finance_director]
+        """)]
+    [InlineData("role listed twice", """
+        currency: EUR
+        bands:
+          - from: 0.01
+            outcome: allow
+        approval:
+          expires_after_hours: 48
+          roles: [manager, manager]
+        """)]
     [InlineData("not YAML", "currency: [EUR")]
     [InlineData("empty file", "")]
     public void Rejects_a_broken_file(string problem, string yaml)

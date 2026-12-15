@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Gate.Api/Gate.Api.csproj" />
+    <Project Path="src/Gate.Approvals/Gate.Approvals.csproj" />
     <Project Path="src/Gate.Erp.Odoo/Gate.Erp.Odoo.csproj" />
     <Project Path="src/Gate.Erp/Gate.Erp.csproj" />
     <Project Path="src/Gate.Evidence.Cli/Gate.Evidence.Cli.csproj" />
@@ -9,6 +10,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Gate.Api.Tests/Gate.Api.Tests.csproj" />
+    <Project Path="tests/Gate.Approvals.Tests/Gate.Approvals.Tests.csproj" />
     <Project Path="tests/Gate.Evidence.Tests/Gate.Evidence.Tests.csproj" />
     <Project Path="tests/Gate.Policies.Tests/Gate.Policies.Tests.csproj" />
   </Folder>
